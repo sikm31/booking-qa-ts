@@ -1,0 +1,48 @@
+{
+  "name": "booking-qa-ts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "UI + API автотесты на Mocha, Chai, Playwright, TypeScript, Mountebank, RabbitMQ и Allure",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit && tsc --noEmit -p services/booking-worker",
+    "test:ui": "mocha --config .mocharc.ui.cjs",
+    "test:api": "mocha \"tests/api/**/*.test.ts\"",
+    "test:mock": "mocha \"tests/mock/**/*.test.ts\"",
+    "test:async": "mocha \"tests/async/**/*.test.ts\"",
+    "test:smoke": "mocha \"tests/{api,mock,async}/**/*.test.ts\" --grep @smoke && mocha --config .mocharc.ui.cjs --grep @smoke",
+    "test:regression": "mocha \"tests/{api,mock,async}/**/*.test.ts\" --grep @quarantine --invert && mocha --config .mocharc.ui.cjs --grep @quarantine --invert",
+    "browsers:install": "playwright install chromium",
+    "mb:up": "docker compose up -d --wait mountebank",
+    "mb:down": "docker compose down",
+    "mq:up": "docker compose up -d --wait --build rabbitmq booking-worker",
+    "env:up": "docker compose up -d --wait --build mountebank rabbitmq booking-worker",
+    "env:down": "docker compose down",
+    "allure:generate": "allure generate allure-results --output allure-report",
+    "allure:open": "allure open allure-report",
+    "trace": "playwright show-trace"
+  },
+  "devDependencies": {
+    "@faker-js/faker": "^9.9.0",
+    "@types/chai": "^4.3.20",
+    "@types/js-yaml": "^4.0.9",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.18.0",
+    "allure": "3.33.0",
+    "allure-js-commons": "^3.4.0",
+    "allure-mocha": "^3.4.0",
+    "allure-playwright": "^3.4.0",
+    "amqplib": "^2.4.3",
+    "axios": "^1.12.2",
+    "chai": "^4.5.0",
+    "csv-parse": "^5.6.0",
+    "js-yaml": "^4.1.0",
+    "mocha": "^11.7.4",
+    "mocha-junit-reporter": "^2.2.1",
+    "playwright": "1.65.2",
+    "tsx": "^4.20.6",
+    "typescript": "^5.9.3"
+  }
+}

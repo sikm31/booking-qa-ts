@@ -1,0 +1,16 @@
+{
+  "name": "booking-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Асинхронный обработчик заявок на бронирование: RabbitMQ → Restful-Booker → RabbitMQ",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning worker.ts"
+  },
+  "dependencies": {
+    "amqplib": "^2.4.3"
+  }
+}

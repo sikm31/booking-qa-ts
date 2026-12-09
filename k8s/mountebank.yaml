@@ -1,0 +1,39 @@
+# Mountebank как сервис в кластере: тесты из Job ходят на http://mountebank:2525 и mountebank:4545
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mountebank
+  namespace: qa-e2e
+  labels: { app: mountebank }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: mountebank }
+  template:
+    metadata:
+      labels: { app: mountebank }
+    spec:
+      containers:
+        - name: mountebank
+          image: bbyars/mountebank:2.9.1
+          command: ["mb", "start"]
+          ports:
+            - { name: admin, containerPort: 2525 }
+            - { name: imposter, containerPort: 4545 }
+          readinessProbe:
+            httpGet: { path: /imposters, port: admin }
+            periodSeconds: 2
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mountebank
+  namespace: qa-e2e
+spec:
+  selector: { app: mountebank }
+  ports:
+    - { name: admin, port: 2525, targetPort: admin }
+    - { name: imposter, port: 4545, targetPort: imposter }

@@ -1,0 +1,26 @@
+# Окружение dev (по умолчанию). Выбор окружения: ENV=stage npm run test:smoke
+ui:
+  baseUrl: https://www.saucedemo.com
+  user: standard_user
+  password: ${UI_PASSWORD:secret_sauce}
+
+api:
+  baseUrl: https://restful-booker.herokuapp.com
+  user: admin
+  password: ${API_PASSWORD:password123}
+
+browser:
+  # chrome — установленный Google Chrome; пустая строка — Chromium из Playwright (так в Docker и CI)
+  channel: chrome
+  headless: true
+  timeoutMs: 15000
+
+mock:
+  # Mountebank: админ-API и порт, на котором тесты поднимают imposter
+  adminUrl: http://localhost:2525
+  host: localhost
+  port: 4545
+
+mq:
+  # RabbitMQ из docker-compose.yml; пользователь qa создаётся при старте контейнера
+  url: amqp://${MQ_USER:qa}:${MQ_PASSWORD:qa}@localhost:5672

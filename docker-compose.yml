@@ -1,0 +1,74 @@
+# Локальное окружение:
+#   docker compose up -d --wait mountebank                  — только моки (тесты гоняются с хоста)
+#   docker compose up -d --wait rabbitmq booking-worker     — RabbitMQ и обработчик для tests/async
+#   docker compose --profile tests run --rm tests           — моки + тесты в контейнере
+#   docker compose --profile tests run --rm tests test:api  — другой npm-скрипт
+services:
+  mountebank:
+    image: bbyars/mountebank:2.9.1
+    container_name: booking-qa-mountebank
+    entrypoint: ["mb"]
+    command: ["start", "--logfile", "/tmp/mb.log"]
+    ports:
+      - "2525:2525"   # админ-API: создание imposters и чтение записанных запросов
+      - "4545:4545"   # imposter, который поднимают mock-тесты
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:2525/imposters').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  rabbitmq:
+    image: rabbitmq:4.1-management-alpine
+    container_name: booking-qa-rabbitmq
+    environment:
+      # guest/guest пускает только с localhost самого контейнера, поэтому отдельный пользователь
+      RABBITMQ_DEFAULT_USER: ${MQ_USER:-qa}
+      RABBITMQ_DEFAULT_PASS: ${MQ_PASSWORD:-qa}
+    ports:
+      - "5672:5672"     # AMQP
+      - "15672:15672"   # веб-консоль: http://localhost:15672 (qa / qa)
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 3s
+      timeout: 10s
+      retries: 30
+
+  # Тестируемый асинхронный сервис: booking.requests → Restful-Booker → booking.events
+  booking-worker:
+    build: services/booking-worker
+    container_name: booking-qa-worker
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      AMQP_URL: amqp://${MQ_USER:-qa}:${MQ_PASSWORD:-qa}@rabbitmq:5672
+      API_BASE_URL: https://restful-booker.herokuapp.com
+    restart: unless-stopped
+
+  tests:
+    profiles: ["tests"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    # От имени пользователя хоста: иначе allure-results и reports создаются от root,
+    # и локальный запуск тестов потом не может в них писать (EACCES)
+    user: "${UID:-1000}:${GID:-1000}"
+    depends_on:
+      mountebank:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      booking-worker:
+        condition: service_started
+    environment:
+      ENV: ${ENV:-dev}
+      HOME: /tmp
+      MOCK_ADMIN_URL: http://mountebank:2525
+      MOCK_HOST: mountebank
+      MQ_URL: amqp://${MQ_USER:-qa}:${MQ_PASSWORD:-qa}@rabbitmq:5672
+      BROWSER_CHANNEL: ""
+    volumes:
+      - ./allure-results:/tests/allure-results
+      - ./reports:/tests/reports
+    command: ["test:smoke"]

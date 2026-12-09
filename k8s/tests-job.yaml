@@ -1,0 +1,45 @@
+# Прогон тестов как Kubernetes Job.
+# Образ собирается в GitLab CI и кладётся в Container Registry. ${IMAGE} подставляется в CI через sed.
+# Результаты Allure сразу уходят в Allure TestOps через allurectl, поэтому том для них не нужен.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: e2e-tests
+  namespace: qa-e2e
+spec:
+  backoffLimit: 0                 # упавшие тесты не перезапускаем подом, ретраи делает Mocha
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      imagePullSecrets:
+        - name: gitlab-registry
+      containers:
+        - name: tests
+          image: ${IMAGE}
+          command: ["sh", "-c"]
+          args:
+            - |
+              if [ -n "$ALLURE_TOKEN" ]; then
+                allurectl watch --results allure-results -- npm run "$SUITE"
+              else
+                npm run "$SUITE"
+              fi
+          env:
+            - { name: ENV, value: "stage" }
+            - { name: MOCK_ADMIN_URL, value: "http://mountebank:2525" }
+            - { name: MOCK_HOST, value: "mountebank" }
+            - { name: SUITE, value: "test:regression" }
+            - { name: THREADS, value: "4" }
+          envFrom:
+            - secretRef:
+                name: qa-credentials  # UI_USER, UI_PASSWORD, API_USER, API_PASSWORD, ALLURE_*
+                optional: true
+          resources:
+            requests: { cpu: "1", memory: 2Gi }
+            limits: { cpu: "2", memory: 4Gi }
+          volumeMounts:
+            - { name: dshm, mountPath: /dev/shm }   # Chromium падает при маленьком /dev/shm
+      volumes:
+        - name: dshm
+          emptyDir: { medium: Memory, sizeLimit: 1Gi }

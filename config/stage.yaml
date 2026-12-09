@@ -1,0 +1,23 @@
+# Окружение stage. Логины и пароли приходят из CI-переменных: UI_USER, UI_PASSWORD, API_USER, API_PASSWORD
+ui:
+  baseUrl: https://www.saucedemo.com
+  user: ${UI_USER}
+  password: ${UI_PASSWORD}
+
+api:
+  baseUrl: https://restful-booker.herokuapp.com
+  user: ${API_USER}
+  password: ${API_PASSWORD}
+
+browser:
+  channel: ""
+  headless: true
+  timeoutMs: 30000
+
+mock:
+  adminUrl: http://mountebank:2525
+  host: mountebank
+  port: 4545
+
+mq:
+  url: amqp://${MQ_USER}:${MQ_PASSWORD}@rabbitmq:5672

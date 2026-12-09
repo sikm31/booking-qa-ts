@@ -1,0 +1,130 @@
+# Пайплайн:
+#   check   — проверка типов TypeScript
+#   build   — сборка Docker-образа с тестами и push в GitLab Container Registry
+#   test    — smoke на каждый MR, регрессия ночью (Schedule) или вручную; Mountebank поднимается как service
+#   report  — Allure-отчёт в GitLab Pages
+#   deploy  — ручной прогон регрессии в Kubernetes (Job + Mountebank в кластере)
+#
+# Переменные (Settings → CI/CD → Variables): UI_USER, UI_PASSWORD, API_USER, API_PASSWORD (masked)
+# Для Allure TestOps: ALLURE_ENDPOINT, ALLURE_TOKEN, ALLURE_PROJECT_ID. Без токена результаты идут только в Pages.
+
+stages: [check, build, test, report, deploy]
+
+variables:
+  IMAGE: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
+  ENV:
+    value: dev
+    options: [dev, stage]
+    description: Окружение для ручного запуска
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+typecheck:
+  stage: check
+  image: node:22
+  cache:
+    key: { files: [package-lock.json] }
+    paths: [.npm/]
+  script:
+    - npm ci --cache .npm --prefer-offline
+    - npm run typecheck
+
+build-image:
+  stage: build
+  image: docker:27
+  services: [docker:27-dind]
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker build -f docker/Dockerfile -t "$IMAGE" .
+    - docker push "$IMAGE"
+
+# Общий шаблон прогона: тесты лежат в образе в /tests, Mountebank — соседний контейнер-сервис
+.tests:
+  stage: test
+  image: $IMAGE
+  services:
+    - name: bbyars/mountebank:2.9.1
+      alias: mountebank
+      entrypoint: ["mb"]
+      command: ["start"]
+  variables:
+    MOCK_ADMIN_URL: http://mountebank:2525
+    MOCK_HOST: mountebank
+    THREADS: "4"
+  script:
+    - cd /tests
+    - |
+      if [ -n "$ALLURE_TOKEN" ]; then
+        allurectl watch --results allure-results -- npm run "$SUITE"
+      else
+        npm run "$SUITE"
+      fi
+  after_script:
+    - cp -r /tests/allure-results "$CI_PROJECT_DIR/" || true
+  artifacts:
+    when: always
+    expire_in: 14 days
+    paths: [allure-results/]
+
+smoke:
+  extends: .tests
+  variables:
+    SUITE: test:smoke
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PIPELINE_SOURCE == "push"
+
+regression:
+  extends: .tests
+  variables:
+    SUITE: test:regression
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+pages:
+  stage: report
+  image: node:22
+  needs:
+    - job: regression
+      artifacts: true
+  script:
+    - npx --yes allure@3 generate allure-results --output public
+  artifacts:
+    paths: [public]
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: always
+    - if: $CI_PIPELINE_SOURCE == "web"
+      when: always
+
+# Нужен GitLab Agent for Kubernetes; KUBE_CONTEXT — путь к агенту, например group/project:agent-name
+e2e-k8s:
+  stage: deploy
+  image:
+    name: bitnami/kubectl:latest
+    entrypoint: [""]
+  when: manual
+  allow_failure: true
+  script:
+    - kubectl config use-context "$KUBE_CONTEXT"
+    - kubectl get namespace qa-e2e || kubectl create namespace qa-e2e
+    - kubectl apply -f k8s/mountebank.yaml
+    - kubectl -n qa-e2e rollout status deploy/mountebank --timeout=120s
+    - kubectl -n qa-e2e delete job e2e-tests --ignore-not-found
+    - sed "s|\${IMAGE}|$IMAGE|" k8s/tests-job.yaml | kubectl apply -f -
+    - |
+      # ждём завершения Job: succeeded или failed
+      for i in $(seq 1 180); do
+        S=$(kubectl -n qa-e2e get job e2e-tests -o jsonpath='{.status.succeeded}')
+        F=$(kubectl -n qa-e2e get job e2e-tests -o jsonpath='{.status.failed}')
+        [ "$S" = "1" ] || [ -n "$F" ] && break
+        sleep 10
+      done
+      kubectl -n qa-e2e logs job/e2e-tests --tail=200
+      [ "$S" = "1" ]
