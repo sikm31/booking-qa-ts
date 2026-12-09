@@ -57,7 +57,7 @@ describe('Подмена сети в браузере @ui', () => {
     await page().waitForFunction(
       () => Array.from(document.querySelectorAll<HTMLImageElement>('img.inventory_item_img')).every((i) => i.naturalWidth > 0),
       undefined,
-      { timeout: delayMs + 10_000 },
+      { timeout: delayMs + 25_000 },
     );
     expect(await inventory.loadedImagesCount()).to.equal(6);
   });

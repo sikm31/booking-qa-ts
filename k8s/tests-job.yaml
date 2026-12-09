@@ -29,6 +29,7 @@ spec:
             - { name: ENV, value: "stage" }
             - { name: MOCK_ADMIN_URL, value: "http://mountebank:2525" }
             - { name: MOCK_HOST, value: "mountebank" }
+            - { name: MQ_URL, value: "amqp://qa:qa@rabbitmq:5672" }
             - { name: SUITE, value: "test:regression" }
             - { name: THREADS, value: "4" }
           envFrom:

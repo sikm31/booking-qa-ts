@@ -1,0 +1,126 @@
+# GitHub Actions — то же, что .gitlab-ci.yml, для репозитория на GitHub:
+#   typecheck — проверка типов TypeScript (тесты и booking-worker)
+#   tests     — smoke на PR и push в main, регрессия ночью и при ручном запуске;
+#               Mountebank, RabbitMQ и booking-worker поднимаются из docker-compose.yml прямо на раннере,
+#               JUnit-отчёт показывается в PR (check «Tests»), Allure-результаты — в артефактах
+#   pages     — Allure-отчёт в GitHub Pages после регрессии
+#
+# Secrets (Settings → Secrets and variables → Actions): UI_USER, UI_PASSWORD, API_USER, API_PASSWORD —
+# нужны только для ENV=stage. Для отчёта в Pages: Settings → Pages → Source: GitHub Actions.
+
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 2 * * *'   # регрессия каждую ночь (UTC)
+  workflow_dispatch:
+    inputs:
+      env:
+        description: Окружение
+        type: choice
+        options: [dev, stage]
+        default: dev
+      suite:
+        description: Набор тестов
+        type: choice
+        options: [test:regression, test:smoke]
+        default: test:regression
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+  tests:
+    needs: typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: write   # отчёт dorny/test-reporter
+    env:
+      ENV: ${{ inputs.env || 'dev' }}
+      SUITE: ${{ inputs.suite || ((github.event_name == 'schedule') && 'test:regression' || 'test:smoke') }}
+      BROWSER_CHANNEL: ''   # Chromium из Playwright, а не Google Chrome
+      THREADS: '4'
+      UI_USER: ${{ secrets.UI_USER }}
+      UI_PASSWORD: ${{ secrets.UI_PASSWORD }}
+      API_USER: ${{ secrets.API_USER }}
+      API_PASSWORD: ${{ secrets.API_PASSWORD }}
+      # Зависимости из docker-compose.yml доступны с раннера на localhost
+      MOCK_ADMIN_URL: http://localhost:2525
+      MOCK_HOST: localhost
+      MQ_URL: amqp://qa:qa@localhost:5672
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Chromium для Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Mountebank, RabbitMQ и booking-worker
+        run: npm run env:up
+
+      - name: Тесты (${{ env.SUITE }}, ENV=${{ env.ENV }})
+        run: npm run "$SUITE"
+
+      - name: Логи booking-worker
+        if: failure()
+        run: docker compose logs booking-worker rabbitmq --tail=200
+
+      - name: Отчёт JUnit в PR
+        if: ${{ !cancelled() && hashFiles('reports/junit/*.xml') != '' }}
+        uses: dorny/test-reporter@v3
+        with:
+          name: Tests
+          path: reports/junit/*.xml
+          reporter: java-junit
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: allure-results
+          path: allure-results/
+          retention-days: 14
+
+  pages:
+    needs: tests
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: allure-results
+          path: allure-results
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npx --yes allure@3.33.0 generate allure-results --output public
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+      - id: deploy
+        uses: actions/deploy-pages@v5

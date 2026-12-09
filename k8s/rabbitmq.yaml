@@ -1,0 +1,71 @@
+# RabbitMQ и booking-worker в кластере: тесты из Job ходят на amqp://rabbitmq:5672.
+# ${WORKER_IMAGE} подставляется в CI через sed (образ из services/booking-worker).
+# Брокер тестовый и живёт только внутри namespace qa-e2e, поэтому пользователь qa/qa задан прямо здесь.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rabbitmq
+  namespace: qa-e2e
+  labels: { app: rabbitmq }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: rabbitmq }
+  template:
+    metadata:
+      labels: { app: rabbitmq }
+    spec:
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4.1-alpine
+          env:
+            - { name: RABBITMQ_DEFAULT_USER, value: qa }
+            - { name: RABBITMQ_DEFAULT_PASS, value: qa }
+          ports:
+            - { name: amqp, containerPort: 5672 }
+          readinessProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+            periodSeconds: 5
+            timeoutSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: qa-e2e
+spec:
+  selector: { app: rabbitmq }
+  ports:
+    - { name: amqp, port: 5672, targetPort: amqp }
+---
+# Тестируемый асинхронный сервис: booking.requests → Restful-Booker → booking.events.
+# Сам переподключается, если RabbitMQ ещё не готов.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: booking-worker
+  namespace: qa-e2e
+  labels: { app: booking-worker }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: booking-worker }
+  template:
+    metadata:
+      labels: { app: booking-worker }
+    spec:
+      imagePullSecrets:
+        - name: gitlab-registry
+      containers:
+        - name: booking-worker
+          image: ${WORKER_IMAGE}
+          env:
+            - { name: AMQP_URL, value: "amqp://qa:qa@rabbitmq:5672" }
+            - { name: API_BASE_URL, value: "https://restful-booker.herokuapp.com" }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }

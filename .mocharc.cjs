@@ -1,4 +1,4 @@
-// Общие настройки Mocha для API- и mock-тестов.
+// Общие настройки Mocha для API-, mock- и async-тестов.
 // TypeScript компилируется на лету через tsx (require работает и в --parallel воркерах).
 // Файлы тестов передаются в npm-скриптах.
 module.exports = {
@@ -6,24 +6,7 @@ module.exports = {
   extension: ['ts'],
   timeout: 30_000,
   retries: process.env.CI ? 1 : 0,
-  reporter: 'allure-mocha',
-  reporterOptions: {
-    resultsDir: 'allure-results',
-    // allure-mocha пишет результаты Allure, а дополнительные репортеры:
-    //  - spec выводит привычный лог в консоль;
-    //  - mocha-junit-reporter пишет JUnit XML для виджета тестов в GitLab MR и отчёта в GitHub PR.
-    //    [hash] в имени: у каждого запуска Mocha свой файл (test:smoke запускает Mocha дважды).
-    extraReporters: [
-      'spec',
-      [
-        'mocha-junit-reporter',
-        {
-          mochaFile: 'reports/junit/[hash].xml',
-          testsuitesTitle: 'booking-qa-ts',
-          rootSuiteTitle: 'booking-qa-ts',
-          suiteTitleSeparatedBy: ' › ',
-        },
-      ],
-    ],
-  },
+  // allure-mocha + spec в консоль + JUnit XML. Настройки — в самом файле репортера:
+  // объект reporterOptions в этом конфиге Mocha 11.8 не принимает (см. комментарий там)
+  reporter: 'src/core/allure-reporter.cjs',
 };

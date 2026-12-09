@@ -20,7 +20,7 @@
     "mq:up": "docker compose up -d --wait --build rabbitmq booking-worker",
     "env:up": "docker compose up -d --wait --build mountebank rabbitmq booking-worker",
     "env:down": "docker compose down",
-    "allure:generate": "allure generate allure-results --output allure-report",
+    "allure:generate": "allure generate allure-results --clean --output allure-report",
     "allure:open": "allure open allure-report",
     "trace": "playwright show-trace"
   },
@@ -40,7 +40,6 @@
     "csv-parse": "^5.6.0",
     "js-yaml": "^4.1.0",
     "mocha": "^11.7.4",
-    "mocha-junit-reporter": "^2.2.1",
     "playwright": "1.65.2",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3"

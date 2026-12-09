@@ -1,26 +1,28 @@
 # booking-qa-ts
 
-Фреймворк автотестов для UI и API на **TypeScript: Mocha + Chai + Playwright + Mountebank + Allure**.
+Фреймворк автотестов для UI, API и асинхронной обработки на **TypeScript: Mocha + Chai + Playwright + Mountebank + RabbitMQ + Allure**.
 Это TypeScript-версия [booking-qa-project](https://github.com/sikm31/booking-qa-project) на Java: те же сценарии и та же архитектура, поэтому проекты удобно сравнивать.
 
 Тестируемые демо-приложения:
 - UI: [SauceDemo](https://www.saucedemo.com), интернет-магазин
 - API: [Restful-Booker](https://restful-booker.herokuapp.com/apidoc/index.html), CRUD бронирований
+- Асинхронная обработка: `booking-worker` из этого репозитория (`services/booking-worker`), он берёт заявки из RabbitMQ и создаёт бронирования в Restful-Booker
 
 ## Стек
 
 | Задача | Инструмент |
 |---|---|
 | Язык и сборка | TypeScript 5, Node.js 22+, npm, tsx (запуск TS без компиляции) |
-| Раннер | **Mocha** для всех тестов: UI, API и mock; UI запускается параллельно (`--parallel`) |
+| Раннер | **Mocha** для всех тестов: UI, API, mock и async; UI запускается параллельно (`--parallel`) |
 | Проверки | **Chai** (`expect`) |
-| UI | Playwright (библиотека): браузер, auto-wait локаторов, трейсы |
+| UI | Playwright (библиотека): браузер, auto-wait локаторов, трейсы, подмена сети через `page.route()` |
 | API | axios + интерфейсы TypeScript |
 | Тестовые данные | @faker-js/faker, CSV для data-driven |
 | Моки | Mountebank в Docker |
+| Очереди | RabbitMQ в Docker, amqplib; ожидание результата через polling |
 | Конфиги | YAML по окружениям |
-| Отчёты | Allure Report 3 (шаги, HTTP-логи, скриншоты, Playwright trace) и Allure TestOps (allurectl) |
-| CI | GitLab CI + GitLab Pages, Docker-образ в GitLab Registry |
+| Отчёты | Allure Report 3 (шаги, HTTP-логи, сообщения очередей, скриншоты, Playwright trace), Allure TestOps (allurectl), JUnit XML для MR/PR |
+| CI | GitLab CI + GitLab Pages (образы в GitLab Registry) и GitHub Actions + GitHub Pages |
 | Инфраструктура | Docker Compose локально, Kubernetes (Job + Mountebank) |
 
 ## Java → TypeScript: что чему соответствует
@@ -34,6 +36,7 @@
 | `@Epic`, `@Feature`, `@Severity` | `meta(...)` в начале `it()` | |
 | REST Assured + Jackson, records | axios + интерфейсы | JSON сразу объект, десериализация не нужна. `validateStatus: () => true`: статус проверяет тест |
 | WireMock (в JVM теста) | Mountebank (отдельный контейнер) | Заглушки создаются по HTTP через админ-API `:2525`, запросы проверяются через `recordRequests` |
+| Awaitility | `poll()` из `src/core/poll.ts` | Шаг Allure с таймаутом и интервалом, последняя ошибка попадает в сообщение |
 | `@ParameterizedTest` + `@CsvFileSource` | цикл `for` по `readCsv()` с `it()` внутри | |
 | Datafaker | @faker-js/faker | |
 | GitHub Actions + Pages | GitLab CI + GitLab Pages | |
@@ -43,24 +46,32 @@
 
 ```
 src/
-├── core/       config.ts (YAML + env), report.ts (метки Allure)
+├── core/       config.ts (YAML + env), report.ts (метки Allure), poll.ts (ожидание через polling),
+│               allure-reporter.cjs (репортер Mocha: Allure + spec + JUnit XML)
 ├── hooks/      ui.hooks.ts — root hooks Mocha: браузер, контекст, трейс, вложения при падении
 ├── pages/      Page Objects: LoginPage, InventoryPage, CartPage, CheckoutPage
+├── ui/         network.ts — подмена сети в браузере через page.route()
 ├── api/        http.ts (axios + логи в Allure), AuthClient, BookingClient, models
 ├── mocks/      mountebank.ts — клиент админ-API Mountebank
+├── mq/         rabbit.ts (публикация и подписка с polling), topology.ts (очереди и exchange)
 ├── steps/      бизнес-шаги: ShopSteps (UI), BookingSteps (API)
 └── data/       TestData (faker), readCsv
 
 tests/
-├── ui/         login.test.ts (smoke + data-driven), checkout.test.ts (E2E-сценарии)
+├── ui/         login.test.ts (smoke + data-driven), checkout.test.ts (E2E), network.test.ts (page.route)
 ├── api/        CRUD, идемпотентность PUT, PATCH, 403 без токена
 ├── mock/       проверки клиента на Mountebank
+├── async/      заявки через RabbitMQ: подтверждение, отказ, dead letter queue
 └── data/       login_negative.csv
+
+services/
+└── booking-worker/   тестируемый асинхронный сервис (Node.js 22 запускает worker.ts без сборки)
 
 config/         dev.yaml, stage.yaml
 docker/         Dockerfile (образ Playwright + тесты + allurectl)
-k8s/            mountebank.yaml, tests-job.yaml
-.mocharc.cjs    API и mock;  .mocharc.ui.cjs — UI (+ хуки браузера, parallel)
+k8s/            mountebank.yaml, rabbitmq.yaml (RabbitMQ + booking-worker), tests-job.yaml
+.github/        workflows/tests.yml — GitHub Actions
+.mocharc.cjs    API, mock и async;  .mocharc.ui.cjs — UI (+ хуки браузера, parallel)
 ```
 
 Слои: **tests → steps → pages / api clients → core**. Тесты не содержат локаторов и HTTP-деталей.
@@ -71,15 +82,18 @@ k8s/            mountebank.yaml, tests-job.yaml
 npm install                     # первый раз; закоммитьте package-lock.json, CI использует npm ci
 npm run browsers:install        # Chromium для Playwright (не нужен, если есть Google Chrome)
 
-npm run mb:up                   # Mountebank в Docker (нужен для mock-тестов)
-npm run test:smoke              # smoke: API + mock + UI
+npm run env:up                  # Mountebank, RabbitMQ и booking-worker в Docker (для mock- и async-тестов)
+npm run test:smoke              # smoke: API + mock + async + UI
 npm run test:regression         # всё, кроме @quarantine
 npm run test:api                # только API
+npm run test:async              # только асинхронные (RabbitMQ)
 npm run test:ui                 # только UI, 4 воркера
 THREADS=8 npm run test:ui       # другое число воркеров
 ENV=stage npm run test:api      # другое окружение
 BROWSER_CHANNEL= npm run test:ui        # Chromium из Playwright вместо Google Chrome
 BROWSER_NAME=firefox npm run test:ui    # другой браузер (сначала npx playwright install firefox)
+
+npm run env:down                # остановить контейнеры
 
 npm run allure:generate && npm run allure:open
 npm run trace -- trace.zip      # открыть Playwright trace из Allure
@@ -90,7 +104,11 @@ npm run typecheck
 ```bash
 docker compose --profile tests run --rm tests                   # smoke
 docker compose --profile tests run --rm tests test:regression
+docker compose --profile tests run --rm --build tests           # после изменения кода или Dockerfile
 ```
+
+Образ тестов собирается из `mcr.microsoft.com/playwright:vX.Y.Z-noble`, и версия должна совпадать с пакетом `playwright` в `package.json` (он зафиксирован без `^`).
+Если они разойдутся, тесты в Docker упадут с `Executable doesn't exist … Please update docker image`. При обновлении Playwright меняйте обе версии и пересобирайте образ.
 
 ## Конфигурация
 
@@ -106,7 +124,7 @@ docker compose --profile tests run --rm tests test:regression
 |---|---|
 | `@smoke` | Критичные пути, на каждый MR |
 | `@regression` | Полная регрессия, ночью |
-| `@ui`, `@api`, `@mock` | По типу тестов |
+| `@ui`, `@api`, `@mock`, `@async` | По типу тестов |
 | `@quarantine` | Нестабильные тесты, исключены из регрессии |
 
 ## Параллельность и стабильность
@@ -118,19 +136,68 @@ docker compose --profile tests run --rm tests test:regression
 - При падении UI-теста в Allure прикладываются скриншот, URL и Playwright trace.
 - В CI Mocha делает 1 ретрай (`retries`), ретраи подом в Kubernetes отключены (`backoffLimit: 0`).
 
+## Асинхронные тесты (RabbitMQ)
+
+```
+тест ──▶ booking.requests ──▶ booking-worker ──▶ Restful-Booker
+                │                    │
+                │ nack               └──▶ exchange booking.events: booking.confirmed / rejected / failed ──▶ тест (polling)
+                ▼
+         booking.dlx ──▶ booking.requests.dlq
+```
+
+- Тест создаёт свою временную очередь (exclusive), привязывает её к `booking.events` **до** публикации и ждёт событие со своим `correlationId` через `poll()`: `basic.get` каждые 250 мс, таймаут 20 с. Чужие сообщения не мешают, даже если запусков несколько.
+- Подтверждённая заявка дополнительно проверяется через REST: `GET /booking/{id}` возвращает те же данные, а в `afterEach` бронирование удаляется.
+- Сообщение, которое не разбирается как JSON, обработчик отклоняет, и оно уходит в dead letter exchange. Тест проверяет заголовок `x-death`.
+- Очереди объявляют и обработчик, и тесты (`src/mq/topology.ts`), поэтому тесты не зависят от порядка старта. Если параметры разойдутся, RabbitMQ ответит `PRECONDITION_FAILED`.
+- Веб-консоль RabbitMQ при локальном запуске: http://localhost:15672 (qa / qa).
+
+## Подмена сети в UI (`page.route()`)
+
+У SauceDemo нет своего API: из сети он загружает скрипт приложения, картинки товаров и шлёт события в сервис телеметрии Backtrace. `src/ui/network.ts` перехватывает эти запросы прямо в браузере:
+
+| Тест | Подмена |
+|---|---|
+| Сбой телеметрии не мешает входу и покупке | `events.backtrace.io` отвечает 503 |
+| Каталог работает без картинок | картинки товаров отвечают 500 |
+| Медленные картинки не блокируют корзину | картинки приходят через 5 с |
+| Медленный скрипт приложения | бандл JS приходит через 3 с, Playwright дожидается сам, без `sleep` |
+
+Каждый тест проверяет, что перехват действительно сработал (`hits`), иначе он прошёл бы и без сбоя.
+
+## Отчёты
+
+- **Allure:** `allure-results/`, отчёт через `npm run allure:generate`.
+- **JUnit XML:** `reports/junit/*.xml`. GitLab показывает его в виджете тестов Merge Request, GitHub — в check «Tests» у Pull Request.
+- Репортер задан в `src/core/allure-reporter.cjs`, а не через `reporterOptions` в `.mocharc.cjs`. Mocha 11.8 разбирает `reporterOptions` из конфига как строки `key=value`, а на объекте молча завершается с кодом 0, не запустив ни одного теста.
+- JUnit пишет встроенный в Mocha `xunit`: `mocha-junit-reporter` падает в режиме `--parallel`.
+
 ## CI (GitLab)
 
 | Стадия | Джоба | Когда |
 |---|---|---|
 | check | `typecheck` | всегда |
-| build | `build-image` — образ в GitLab Registry | всегда |
+| build | `build-image` — образы тестов и booking-worker в GitLab Registry | всегда |
 | test | `smoke` | MR и push в main |
 | test | `regression` | Schedule и ручной запуск (выбор ENV) |
 | report | `pages` — Allure-отчёт в GitLab Pages | после регрессии |
 | deploy | `e2e-k8s` — регрессия как Job в Kubernetes | вручную |
 
-Mountebank в CI поднимается как `services` с alias `mountebank`.
+Mountebank, RabbitMQ и booking-worker поднимаются как `services` (alias `mountebank`, `rabbitmq`, `booking-worker`, с `FF_NETWORK_PER_BUILD`, чтобы сервисы видели друг друга).
+JUnit из `reports/junit/` попадает в виджет тестов Merge Request.
 Если задан `ALLURE_TOKEN`, тесты запускаются через `allurectl watch`, и результаты в реальном времени уходят в Allure TestOps.
+
+## CI (GitHub Actions)
+
+`.github/workflows/tests.yml` повторяет GitLab-пайплайн для репозитория на GitHub:
+
+| Джоба | Что делает | Когда |
+|---|---|---|
+| `typecheck` | проверка типов | всегда |
+| `tests` | Mountebank, RabbitMQ и booking-worker из `docker-compose.yml` прямо на раннере, затем `test:smoke` или `test:regression`; JUnit в check «Tests», `allure-results` в артефактах | smoke на PR и push в `main`, регрессия ночью и вручную (выбор ENV и набора) |
+| `pages` | Allure-отчёт в GitHub Pages | после регрессии |
+
+Secrets `UI_USER`, `UI_PASSWORD`, `API_USER`, `API_PASSWORD` нужны только для `ENV=stage`. Для `pages` включите Settings → Pages → Source: GitHub Actions.
 
 ## Kubernetes
 
@@ -138,12 +205,7 @@ Mountebank в CI поднимается как `services` с alias `mountebank`.
 kubectl create namespace qa-e2e
 kubectl -n qa-e2e create secret generic qa-credentials --from-literal=API_USER=... --from-literal=API_PASSWORD=...
 kubectl apply -f k8s/mountebank.yaml
+sed "s|\${WORKER_IMAGE}|registry.gitlab.com/<group>/booking-qa-ts/booking-worker:<tag>|" k8s/rabbitmq.yaml | kubectl apply -f -
 sed "s|\${IMAGE}|registry.gitlab.com/<group>/booking-qa-ts:<tag>|" k8s/tests-job.yaml | kubectl apply -f -
 kubectl -n qa-e2e logs -f job/e2e-tests
 ```
-
-## Что можно добавить дальше
-
-- Тесты асинхронной обработки: RabbitMQ в Docker Compose, публикация сообщения и ожидание результата через polling
-- Подмена сети в UI через `page.route()`: ошибки бэкенда и медленные ответы прямо в браузере.
-- Отчёт JUnit для виджета тестов в Merge Request (`mocha-junit-reporter` в `extraReporters`).
