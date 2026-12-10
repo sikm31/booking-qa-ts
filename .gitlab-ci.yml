@@ -52,14 +52,18 @@ build-image:
 # а тесты объявляют очереди сами, поэтому порядок старта сервисов не важен.
 .tests:
   stage: test
-  image: $IMAGE
+  # В Dockerfile ENTRYPOINT ["npm", "run"] — удобно для docker run, но GitLab запускает в контейнере
+  # свой shell-скрипт, и без сброса entrypoint получается "npm run sh" → Missing script: "sh"
+  image:
+    name: $IMAGE
+    entrypoint: [""]
   services:
     - name: bbyars/mountebank:2.9.1
       alias: mountebank
       entrypoint: ["mb"]
       command: ["start"]
+    # alias не нужен: имя хоста "rabbitmq" GitLab выводит из имени образа сам (явный alias даёт warning)
     - name: rabbitmq:4.1-alpine
-      alias: rabbitmq
       variables:
         RABBITMQ_DEFAULT_USER: qa
         RABBITMQ_DEFAULT_PASS: qa
