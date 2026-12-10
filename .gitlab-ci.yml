@@ -128,14 +128,17 @@ pages:
     - if: $CI_PIPELINE_SOURCE == "web"
       when: always
 
-# Нужен GitLab Agent for Kubernetes; KUBE_CONTEXT — путь к агенту, например group/project:agent-name
+# Прогон регрессии в Kubernetes-кластере. Нужен GitLab Agent for Kubernetes и переменная
+# KUBE_CONTEXT (путь к агенту, например group/project:agent-name). Без неё job не появляется в пайплайне.
 e2e-k8s:
   stage: deploy
   image:
     name: bitnami/kubectl:latest
     entrypoint: [""]
-  when: manual
-  allow_failure: true
+  rules:
+    - if: $KUBE_CONTEXT
+      when: manual
+      allow_failure: true
   script:
     - kubectl config use-context "$KUBE_CONTEXT"
     - kubectl get namespace qa-e2e || kubectl create namespace qa-e2e
