@@ -10,7 +10,7 @@ api:
   password: ${API_PASSWORD:password123}
 
 browser:
-  # chrome — установленный Google Chrome; пустая строка — Chromium из Playwright (так в Docker и CI)
+  # chrome — установленный Google Chrome; chromium — Chromium из Playwright (так в Docker и CI)
   channel: chrome
   headless: true
   timeoutMs: 15000

@@ -55,7 +55,7 @@ jobs:
     env:
       ENV: ${{ inputs.env || 'dev' }}
       SUITE: ${{ inputs.suite || ((github.event_name == 'schedule') && 'test:regression' || 'test:smoke') }}
-      BROWSER_CHANNEL: ''   # Chromium из Playwright, а не Google Chrome
+      BROWSER_CHANNEL: chromium   # Chromium из Playwright, а не Google Chrome
       THREADS: '4'
       UI_USER: ${{ secrets.UI_USER }}
       UI_PASSWORD: ${{ secrets.UI_PASSWORD }}

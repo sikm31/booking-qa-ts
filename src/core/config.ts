@@ -63,7 +63,9 @@ export const config = {
     password: get('api.password'),
   },
   browser: {
-    channel: get('browser.channel') || undefined,
+    // chromium — Chromium из Playwright (Docker, CI); chrome — установленный Google Chrome.
+    // Явное значение, а не пустая строка: пустая переменная окружения считается незаданной.
+    channel: ['', 'chromium'].includes(get('browser.channel')) ? undefined : get('browser.channel'),
     headless: bool('browser.headless'),
     timeoutMs: num('browser.timeoutMs'),
   },

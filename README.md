@@ -90,7 +90,7 @@ npm run test:async              # только асинхронные (RabbitMQ)
 npm run test:ui                 # только UI, 4 воркера
 THREADS=8 npm run test:ui       # другое число воркеров
 ENV=stage npm run test:api      # другое окружение
-BROWSER_CHANNEL= npm run test:ui        # Chromium из Playwright вместо Google Chrome
+BROWSER_CHANNEL=chromium npm run test:ui        # Chromium из Playwright вместо Google Chrome
 BROWSER_NAME=firefox npm run test:ui    # другой браузер (сначала npx playwright install firefox)
 
 npm run env:down                # остановить контейнеры

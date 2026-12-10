@@ -10,7 +10,7 @@ api:
   password: ${API_PASSWORD}
 
 browser:
-  channel: ""
+  channel: chromium
   headless: true
   timeoutMs: 30000
 

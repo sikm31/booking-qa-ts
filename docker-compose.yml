@@ -67,7 +67,7 @@ services:
       MOCK_ADMIN_URL: http://mountebank:2525
       MOCK_HOST: mountebank
       MQ_URL: amqp://${MQ_USER:-qa}:${MQ_PASSWORD:-qa}@rabbitmq:5672
-      BROWSER_CHANNEL: ""
+      BROWSER_CHANNEL: chromium
     volumes:
       - ./allure-results:/tests/allure-results
       - ./reports:/tests/reports

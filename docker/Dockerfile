@@ -4,7 +4,7 @@ FROM mcr.microsoft.com/playwright:v1.65.2-noble
 
 WORKDIR /tests
 ENV CI=true \
-    BROWSER_CHANNEL="" \
+    BROWSER_CHANNEL=chromium \
     NODE_ENV=test
 
 # allurectl — CLI для отправки результатов в Allure TestOps (используется в CI и в Kubernetes Job)
