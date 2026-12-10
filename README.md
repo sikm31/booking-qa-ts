@@ -1,5 +1,9 @@
 # booking-qa-ts
 
+[![tests](https://github.com/sikm31/booking-qa-ts/actions/workflows/tests.yml/badge.svg)](https://github.com/sikm31/booking-qa-ts/actions/workflows/tests.yml)
+
+Последний Allure-отчёт ночной регрессии: https://sikm31.github.io/booking-qa-ts/
+
 Фреймворк автотестов для UI, API и асинхронной обработки на **TypeScript: Mocha + Chai + Playwright + Mountebank + RabbitMQ + Allure**.
 Это TypeScript-версия [booking-qa-project](https://github.com/sikm31/booking-qa-project) на Java: те же сценарии и та же архитектура, поэтому проекты удобно сравнивать.
 
@@ -194,8 +198,8 @@ JUnit из `reports/junit/` попадает в виджет тестов Merge 
 | Джоба | Что делает | Когда |
 |---|---|---|
 | `typecheck` | проверка типов | всегда |
-| `tests` | Mountebank, RabbitMQ и booking-worker из `docker-compose.yml` прямо на раннере, затем `test:smoke` или `test:regression`; JUnit в check «Tests», `allure-results` в артефактах | smoke на PR и push в `main`, регрессия ночью и вручную (выбор ENV и набора) |
-| `pages` | Allure-отчёт в GitHub Pages | после регрессии |
+| `tests` | Mountebank, RabbitMQ и booking-worker из `docker-compose.yml` прямо на раннере, затем `test:smoke` или `test:regression`; JUnit в check «Tests», `allure-results` в артефактах | smoke на PR и push в `master`/`main`, регрессия ночью (02:00 UTC) и вручную (выбор ENV и набора) |
+| `pages` | Allure-отчёт в GitHub Pages: https://sikm31.github.io/booking-qa-ts/ | после ночной и ручной регрессии |
 
 Secrets `UI_USER`, `UI_PASSWORD`, `API_USER`, `API_PASSWORD` нужны только для `ENV=stage`. Для `pages` включите Settings → Pages → Source: GitHub Actions.
 
