@@ -1,6 +1,6 @@
 # GitHub Actions — то же, что .gitlab-ci.yml, для репозитория на GitHub:
 #   typecheck — проверка типов TypeScript (тесты и booking-worker)
-#   tests     — smoke на PR и push в main, регрессия ночью и при ручном запуске;
+#   tests     — smoke на PR и push в main/master, регрессия ночью и при ручном запуске;
 #               Mountebank, RabbitMQ и booking-worker поднимаются из docker-compose.yml прямо на раннере,
 #               JUnit-отчёт показывается в PR (check «Tests»), Allure-результаты — в артефактах
 #   pages     — Allure-отчёт в GitHub Pages после регрессии
@@ -13,7 +13,7 @@ name: tests
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, master]
   schedule:
     - cron: '0 2 * * *'   # регрессия каждую ночь (UTC)
   workflow_dispatch:
