@@ -20,7 +20,7 @@ if (!fs.existsSync(file)) {
 const PLACEHOLDER = /\$\{(\w+)(?::([^}]*))?\}/g;
 const resolved = fs
   .readFileSync(file, 'utf8')
-  .replace(PLACEHOLDER, (_, name: string, def?: string) => process.env[name] ?? def ?? '');
+  .replace(PLACEHOLDER, (_, name: string, def?: string) => process.env[name] || def || '');
 const yamlTree = yaml.load(resolved) as Record<string, unknown>;
 
 function envCandidates(key: string): string[] {
@@ -34,8 +34,9 @@ function envCandidates(key: string): string[] {
 
 export function get(key: string): string {
   for (const name of envCandidates(key)) {
+    // Пустая переменная = не задана: в CI ${{ secrets.X }} без секрета даёт пустую строку
     const value = process.env[name];
-    if (value !== undefined) return value;
+    if (value) return value;
   }
   const value = key.split('.').reduce<unknown>(
     (node, part) => (node as Record<string, unknown> | undefined)?.[part],
