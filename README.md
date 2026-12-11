@@ -25,6 +25,7 @@
 | Моки | Mountebank в Docker |
 | Очереди | RabbitMQ в Docker, amqplib; ожидание результата через polling |
 | Конфиги | YAML по окружениям |
+| Нагрузка | **Artillery** (сценарий в YAML, функции на TypeScript), локальный Restful-Booker в Docker |
 | Отчёты | Allure Report 3 (шаги, HTTP-логи, сообщения очередей, скриншоты, Playwright trace), Allure TestOps (allurectl), JUnit XML для MR/PR |
 | CI | GitLab CI + GitLab Pages (образы в GitLab Registry) и GitHub Actions + GitHub Pages |
 | Инфраструктура | Docker Compose локально, Kubernetes (Job + Mountebank) |
@@ -70,6 +71,8 @@ tests/
 
 services/
 └── booking-worker/   тестируемый асинхронный сервис (Node.js 22 запускает worker.ts без сборки)
+
+perf/           booking.yml — нагрузочный сценарий Artillery, processor.ts — данные из TestData
 
 config/         dev.yaml, stage.yaml
 docker/         Dockerfile (образ Playwright + тесты + allurectl)
@@ -168,6 +171,26 @@ docker compose --profile tests run --rm --build tests           # после и�
 | Медленный скрипт приложения | бандл JS приходит через 3 с, Playwright дожидается сам, без `sleep` |
 
 Каждый тест проверяет, что перехват действительно сработал (`hits`), иначе он прошёл бы и без сбоя.
+
+## Нагрузочные тесты (Artillery)
+
+Сценарий `perf/booking.yml`: токен берётся один раз (`before`), затем виртуальные пользователи
+создают, читают, обновляют и удаляют бронирование (вес 3) или запрашивают список (вес 1).
+Тело бронирования генерирует `perf/processor.ts` через `TestData` из `src/data`: Artillery работает на Node.js
+и сам собирает TypeScript, поэтому код фреймворка переиспользуется без копирования.
+
+```bash
+npm run perf:up            # локальный Restful-Booker в Docker на http://localhost:3001
+npm run test:perf          # нагрузка: разогрев 1→10 RPS, 60 с по 10 RPS, пик до 25 RPS
+npm run test:perf:smoke    # 2 пользователя против публичного стенда: проверка, что сценарий рабочий
+```
+
+Нагрузку даём только на локальную копию: `restful-booker.herokuapp.com` — чужой демо-сервис.
+Пороги заданы в `ensure` по окружениям (`local`: p95 < 300 мс, p99 < 800 мс, ошибок < 1%).
+Если они не выполнены, Artillery завершается с кодом 1 и job в CI падает. Проверки ответов (`expect`)
+считаются ошибками. Результаты сохраняются в `reports/perf/*.json`, метрики выводятся по каждому запросу (`metrics-by-endpoint`).
+
+В CI нагрузочный тест запускается ночью и вручную: job `perf` в GitHub Actions и GitLab CI, JSON-отчёт сохраняется в артефактах.
 
 ## Отчёты
 

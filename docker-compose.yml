@@ -3,6 +3,7 @@
 #   docker compose up -d --wait rabbitmq booking-worker     — RabbitMQ и обработчик для tests/async
 #   docker compose --profile tests run --rm tests           — моки + тесты в контейнере
 #   docker compose --profile tests run --rm tests test:api  — другой npm-скрипт
+#   docker compose up -d --wait restful-booker              — локальный Restful-Booker для нагрузочных тестов (perf/)
 services:
   mountebank:
     image: bbyars/mountebank:2.9.1
@@ -17,6 +18,19 @@ services:
       interval: 2s
       timeout: 3s
       retries: 15
+
+  # Локальная копия Restful-Booker: цель нагрузочных тестов Artillery (perf/), публичный стенд не нагружаем.
+  # Данные в памяти, при старте создаётся несколько бронирований (SEED=true)
+  restful-booker:
+    image: mwinteringham/restfulbooker:latest
+    container_name: booking-qa-restful-booker
+    ports:
+      - "3001:3001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/ping').then(r=>process.exit(r.status===201?0:1)).catch(()=>process.exit(1))"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
 
   rabbitmq:
     image: rabbitmq:4.1-management-alpine

@@ -4,7 +4,7 @@
   "private": true,
   "description": "UI + API автотесты на Mocha, Chai, Playwright, TypeScript, Mountebank, RabbitMQ и Allure",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "scripts": {
     "typecheck": "tsc --noEmit && tsc --noEmit -p services/booking-worker",
@@ -22,7 +22,10 @@
     "env:down": "docker compose down",
     "allure:generate": "allure generate allure-results --clean --output allure-report",
     "allure:open": "allure open allure-report",
-    "trace": "playwright show-trace"
+    "trace": "playwright show-trace",
+    "perf:up": "docker compose up -d --wait restful-booker",
+    "test:perf": "mkdir -p reports/perf && artillery run perf/booking.yml --environment local --output reports/perf/report.json",
+    "test:perf:smoke": "mkdir -p reports/perf && artillery run perf/booking.yml --environment public --target https://restful-booker.herokuapp.com --output reports/perf/smoke.json"
   },
   "devDependencies": {
     "@faker-js/faker": "^9.9.0",
@@ -35,6 +38,7 @@
     "allure-mocha": "^3.4.0",
     "allure-playwright": "^3.4.0",
     "amqplib": "^2.4.3",
+    "artillery": "^2.0.34",
     "axios": "^1.12.2",
     "chai": "^4.5.0",
     "csv-parse": "^5.6.0",

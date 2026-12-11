@@ -4,6 +4,8 @@
 #               Mountebank, RabbitMQ и booking-worker поднимаются из docker-compose.yml прямо на раннере,
 #               JUnit-отчёт показывается в PR (check «Tests»), Allure-результаты — в артефактах
 #   pages     — Allure-отчёт в GitHub Pages после регрессии
+#   perf      — нагрузочный тест Artillery на локальный Restful-Booker ночью и при ручном запуске;
+#               пороги из perf/booking.yml (ensure) не выполнены → job падает, JSON-отчёт в артефактах
 #
 # Secrets (Settings → Secrets and variables → Actions): UI_USER, UI_PASSWORD, API_USER, API_PASSWORD —
 # нужны только для ENV=stage. Для отчёта в Pages: Settings → Pages → Source: GitHub Actions.
@@ -98,6 +100,32 @@ jobs:
         with:
           name: allure-results
           path: allure-results/
+          retention-days: 14
+
+  perf:
+    needs: typecheck
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Локальный Restful-Booker
+        run: npm run perf:up
+
+      - name: Нагрузочный тест (Artillery)
+        run: npm run test:perf
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: perf-report
+          path: reports/perf/
           retention-days: 14
 
   pages:

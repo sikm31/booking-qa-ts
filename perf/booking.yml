@@ -1,0 +1,124 @@
+# Нагрузочный тест API бронирований (Restful-Booker) на Artillery.
+#
+#   npm run perf:up            — поднять локальный Restful-Booker (docker compose, порт 3001)
+#   npm run test:perf          — нагрузка на локальный стенд (окружение local)
+#   npm run test:perf:smoke    — 1 пользователь против публичного стенда: проверка, что сценарий рабочий
+#
+# Настоящую нагрузку давать только на локальный стенд: публичный restful-booker.herokuapp.com — чужой демо-сервис.
+# Пороги (ensure) не выполнены → код выхода 1, CI падает.
+
+config:
+  # Цель по умолчанию; в CI переопределяется флагом --target
+  target: http://localhost:3001
+  processor: ./processor.ts
+  http:
+    timeout: 10
+  plugins:
+    ensure: {}   # без явного подключения пороги из ensure молча не проверяются
+    expect:
+      reportFailuresAsErrors: true   # провалы expect попадают в ошибки и учитываются в maxErrorRate
+      outputFormat: silent
+    metrics-by-endpoint:
+      useOnlyRequestNames: true      # метрики по name запроса, без id в URL
+  environments:
+    local:
+      phases:
+        - name: Разогрев
+          duration: 20
+          arrivalRate: 1
+          rampTo: 10
+        - name: Ровная нагрузка
+          duration: 60
+          arrivalRate: 10
+        - name: Пик
+          duration: 20
+          arrivalRate: 10
+          rampTo: 25
+      ensure:
+        thresholds:
+          - http.response_time.p95: 300
+          - http.response_time.p99: 800
+        maxErrorRate: 1   # %
+    public:
+      phases:
+        - name: Smoke
+          duration: 5
+          arrivalCount: 2
+      ensure:
+        thresholds:
+          - http.response_time.p95: 5000   # бесплатный Heroku медленный и просыпается после простоя
+        maxErrorRate: 0
+
+# Токен один на весь прогон: /auth не тот endpoint, который нагружаем
+before:
+  flow:
+    - post:
+        name: auth
+        url: /auth
+        json:
+          username: admin
+          password: password123
+        capture:
+          json: $.token
+          as: token
+        expect:
+          - statusCode: 200
+          - hasProperty: token
+
+scenarios:
+  - name: CRUD бронирования
+    weight: 3
+    flow:
+      - function: generateBooking
+      - post:
+          name: create booking
+          url: /booking
+          headers:
+            Accept: application/json
+          json: "{{ booking }}"
+          capture:
+            json: $.bookingid
+            as: bookingId
+          expect:
+            - statusCode: 200
+            - hasProperty: bookingid
+      - get:
+          name: get booking
+          url: /booking/{{ bookingId }}
+          headers:
+            Accept: application/json
+          expect:
+            - statusCode: 200
+            - equals:
+                - "{{ booking.firstname }}"
+                - "{{ firstname }}"
+          capture:
+            json: $.firstname
+            as: firstname
+      - think: 1
+      - put:
+          name: update booking
+          url: /booking/{{ bookingId }}
+          headers:
+            Accept: application/json
+            Cookie: token={{ token }}
+          json: "{{ updatedBooking }}"
+          expect:
+            - statusCode: 200
+      - delete:
+          name: delete booking
+          url: /booking/{{ bookingId }}
+          headers:
+            Cookie: token={{ token }}
+          expect:
+            - statusCode: 201
+
+  - name: Поиск бронирований
+    weight: 1
+    flow:
+      - get:
+          name: list bookings
+          url: /booking
+          expect:
+            - statusCode: 200
+            - contentType: json
